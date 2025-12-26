@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BlinkCare - Eye Care Monitor</title>
+<style>
+body { font-family: Arial, sans-serif; margin:0; padding:0; background:#ffffff; color:#333; }
+header { background:#4ba6ff; padding:20px; text-align:center; color:white; font-size:28px; font-weight:bold; }
+section { padding:20px; }
+h2 { color:#0974c9; }
+.routine-box, .checker-box, .monitor-box { background:#f5fbff; padding:15px; border-radius:10px; margin-bottom:20px; border:1px solid #dbeeff; }
+button { background:#0974c9; color:white; padding:10px 15px; border:none; border-radius:5px; cursor:pointer; }
+button:hover { background:#065a9a; }
+footer { background:#4ba6ff; color:white; padding:10px; text-align:center; }
+select { padding:10px; border-radius:5px; border:1px solid #ccc; }
+video { border:1px solid #ccc; border-radius:10px; width:320px; height:240px; }
+.status-indicator { display:inline-block; width:15px; height:15px; border-radius:50%; margin-left:10px; }
+.counter { font-weight:bold; font-size:18px; color:#0974c9; }
+
+#toast-container { position:fixed; bottom:20px; right:20px; display:flex; flex-direction:column; gap:10px; z-index:99999; }
+.toast { background:#111; color:#fff; padding:12px 18px; border-radius:8px; font-size:14px; animation:fade 0.4s; }
+@keyframes fade { from { opacity:0; transform:translateY(20px);} to { opacity:1; transform:translateY(0);} }
+</style>
+</head>
+<body>
+
+<header>BlinkCare – Protect Your Eyes</header>
+
+<section>
+<h2>Daily Eye-Care Routine</h2>
+<div class="routine-box">
+<p>Splash cool water on eyes (Morning)</p>
+<p>Blink fast 10× every 20 minutes of screen time</p>
+<p>Look 20 feet away for 20 seconds (20–20–20 rule)</p>
+<p>Warm towel on eyes at night + light massage</p>
+</div>
+
+<h2>Symptom Checker</h2>
+<div class="checker-box">
+<label>Select a symptom:</label><br><br>
+<select id="symptom">
+<option value="dry">Dryness / Burning</option>
+<option value="blurry">Blurry Vision</option>
+<option value="headache">Headache From Screen</option>
+<option value="red">Redness / Itching</option>
+<option value="spots">Black spots / Flashes</option>
+</select>
+<br><br>
+<button onclick="checkSymptom()">Show Solution</button>
+</div>
+
+<h2>Eye Monitor & Blink Tracker</h2>
+<div class="monitor-box">
+<video id="webcam" autoplay></video>
+<p id="eye-status">Status: Waiting for face <span class="status-indicator" id="status-dot" style="background:gray;"></span></p>
+<p class="counter">Blink Count: <span id="blinkCount">0</span></p>
+</div>
+</section>
+
+<div id="toast-container"></div>
+<footer>© 2025 BlinkCare • Mini Project</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+if ("Notification" in window && Notification.permission !== "granted") Notification.requestPermission();
+});
+
+function showToast(msg){
+const c=document.getElementById("toast-container");
+const t=document.createElement("div");
+t.className="toast";
+t.innerText=msg;
+c.appendChild(t);
+setTimeout(()=>{c.removeChild(t);},5500);
+if(document.hidden && Notification.permission==="granted"){
+new Notification("BlinkCare Alert",{body:msg});
+}
+}
+
+function checkSymptom() {
+let s = document.getElementById("symptom").value;
+let msg = "";
+if(s==="dry") msg="Dry Eyes: Blink 10× slowly, drink water, use artificial tears.";
+else if(s==="blurry") msg="Blurry Vision: Do 20–20–20 rule & reduce screen brightness.";
+else if(s==="headache") msg="Headache: Take 30min break, increase font size, adjust screen.";
+else if(s==="red") msg="Redness: Rinse eyes with cool water, avoid rubbing.";
+else if(s==="spots") msg="⚠ Serious: Black spots/flashes → Go to doctor.";
+showToast(msg);
+}
+
+const video = document.getElementById("webcam");
+const statusText = document.getElementById("eye-status");
+const dot = document.getElementById("status-dot");
+const blinkCountEl = document.getElementById("blinkCount");
+
+let blinkCount = 0;
+let eyesClosed = false;
+let lastBlink = Date.now();
+let drynessAlert = false;
+let redAlert = false;
+
+async function setupCamera() {
+const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+video.srcObject = stream;
+}
+setupCamera();
+
+function getEAR(upper, lower) { return Math.abs(upper.y - lower.y); }
+
+function onFace(results) {
+if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
+statusText.innerHTML = "Status: Waiting for face <span class='status-indicator' id='status-dot' style='background:gray;'></span>";
+dot.style.background = "gray";
+return;
+}
+
+const face = results.multiFaceLandmarks[0];
+const leftUpper = face[159], leftLower = face[145];
+const rightUpper = face[386], rightLower = face[374];
+const leftEAR = getEAR(leftUpper, leftLower);
+const rightEAR = getEAR(rightUpper, rightLower);
+const avgEAR = (leftEAR + rightEAR) / 2;
+
+if (avgEAR < 0.014) {
+if (!eyesClosed) {
+blinkCount++;
+blinkCountEl.innerText = blinkCount;
+showToast("Blink Detected");
+lastBlink = Date.now();
+drynessAlert = false;
+redAlert = false;
+eyesClosed = true;
+}
+dot.style.background = "red";
+statusText.innerHTML = "Status: Eyes Closed <span class='status-indicator' id='status-dot' style='background:red;'></span>";
+} else {
+eyesClosed = false;
+dot.style.background = "green";
+statusText.innerHTML = "Status: Eyes Open <span class='status-indicator' id='status-dot' style='background:green;'></span>";
+}
+
+let now = Date.now();
+if (now - lastBlink > 20000) {
+showToast("⚠ Blink Now – your eyes are not blinking!");
+lastBlink = now;
+}
+if (now - lastBlink > 30000 && !drynessAlert) {
+showToast("⚠ Eyes becoming DRY — close eyes and relax!");
+drynessAlert = true;
+}
+if (now - lastBlink > 45000 && !redAlert) {
+showToast("🟥 Eyes may be RED — Take rest!");
+redAlert = true;
+}
+}
+
+const faceMesh = new FaceMesh({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}` });
+faceMesh.setOptions({ maxNumFaces:1, refineLandmarks:true, minDetectionConfidence:0.5, minTrackingConfidence:0.5 });
+faceMesh.onResults(onFace);
+
+const camera = new Camera(video, { onFrame: async () => await faceMesh.send({ image: video }), width: 320, height: 240 });
+camera.start();
+</script>
+
+</body>
+</html>
